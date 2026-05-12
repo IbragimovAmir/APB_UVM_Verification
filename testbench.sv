@@ -192,6 +192,58 @@ class apb_random_seq extends apb_base_seq;
 
 endclass : apb_random_seq
 
+// -------------------------------------------------------------------
+// Back-to-back sequence
+// Issues writes and reads with no idle cycles between transfers
+// -------------------------------------------------------------------
+class apb_back2back_seq extends apb_base_seq;
+    `uvm_object_utils(apb_back2back_seq)
+
+    function new(string name = "apb_back2back_seq");
+        super.new(name);
+    endfunction
+
+    virtual task body();
+        `uvm_info("SEQ", "=== Back-to-Back Sequence ===", UVM_LOW)
+        // Four consecutive writes with no gaps
+        do_write(32'h0, 32'h1111_1111);
+        do_write(32'h0, 32'h2222_2222);
+        do_write(32'h0, 32'h3333_3333);
+        do_write(32'h0, 32'h4444_4444);
+        // Immediate read — last write should be visible
+        do_read(32'h0);
+        // Interleaved write-read-write-read with no idle
+        do_write(32'h0, 32'hAAAA_BBBB);
+        do_read (32'h0);
+        do_write(32'h0, 32'hCCCC_DDDD);
+        do_read (32'h0);
+    endtask
+
+endclass : apb_back2back_seq
+
+// -------------------------------------------------------------------
+// Boundary data sequence
+// Writes corner-case bit patterns and reads each back
+// -------------------------------------------------------------------
+class apb_boundary_data_seq extends apb_base_seq;
+    `uvm_object_utils(apb_boundary_data_seq)
+
+    function new(string name = "apb_boundary_data_seq");
+        super.new(name);
+    endfunction
+
+    virtual task body();
+        `uvm_info("SEQ", "=== Boundary Data Sequence ===", UVM_LOW)
+        do_write(32'h0, 32'hFFFF_FFFF); do_read(32'h0);  // all ones
+        do_write(32'h0, 32'h0000_0000); do_read(32'h0);  // all zeros
+        do_write(32'h0, 32'h5555_5555); do_read(32'h0);  // alternating 0101
+        do_write(32'h0, 32'hAAAA_AAAA); do_read(32'h0);  // alternating 1010
+        do_write(32'h0, 32'h0000_0001); do_read(32'h0);  // LSB only
+        do_write(32'h0, 32'h8000_0000); do_read(32'h0);  // MSB only
+    endtask
+
+endclass : apb_boundary_data_seq
+
 
 // ===================================================================
 //  DRIVER
@@ -508,23 +560,29 @@ class apb_full_test extends apb_base_test;
     endfunction
 
     virtual task run_phase(uvm_phase phase);
-        apb_reset_seq      rst_seq;
-        apb_write_read_seq wr_seq;
-        apb_error_seq      err_seq;
-        apb_random_seq     rnd_seq;
+        apb_reset_seq         rst_seq;
+        apb_write_read_seq    wr_seq;
+        apb_error_seq         err_seq;
+        apb_random_seq        rnd_seq;
+        apb_back2back_seq     b2b_seq;
+        apb_boundary_data_seq bnd_seq;
 
         phase.raise_objection(this);
         `uvm_info("TEST", "=== APB Full Regression Test ===", UVM_NONE)
 
-        rst_seq = apb_reset_seq     ::type_id::create("rst_seq");
-        wr_seq  = apb_write_read_seq::type_id::create("wr_seq");
-        err_seq = apb_error_seq     ::type_id::create("err_seq");
-        rnd_seq = apb_random_seq    ::type_id::create("rnd_seq");
+        rst_seq = apb_reset_seq        ::type_id::create("rst_seq");
+        wr_seq  = apb_write_read_seq   ::type_id::create("wr_seq");
+        err_seq = apb_error_seq        ::type_id::create("err_seq");
+        rnd_seq = apb_random_seq       ::type_id::create("rnd_seq");
+        b2b_seq = apb_back2back_seq    ::type_id::create("b2b_seq");
+        bnd_seq = apb_boundary_data_seq::type_id::create("bnd_seq");
         rnd_seq.num_txns = 20;
 
         rst_seq.start(env.agent.seqr);
         wr_seq .start(env.agent.seqr);
         err_seq.start(env.agent.seqr);
+        b2b_seq.start(env.agent.seqr);
+        bnd_seq.start(env.agent.seqr);
         rnd_seq.start(env.agent.seqr);
 
         #200;
@@ -568,6 +626,48 @@ class apb_error_test extends apb_base_test;
         phase.raise_objection(this);
         `uvm_info("TEST", "=== APB Error Test ===", UVM_NONE)
         seq = apb_error_seq::type_id::create("seq");
+        seq.start(env.agent.seqr);
+        #50;
+        phase.drop_objection(this);
+    endtask
+endclass
+
+// -------------------------------------------------------------------
+// Back-to-back transfers
+// -------------------------------------------------------------------
+class apb_back2back_test extends apb_base_test;
+    `uvm_component_utils(apb_back2back_test)
+
+    function new(string name = "apb_back2back_test", uvm_component parent = null);
+        super.new(name, parent);
+    endfunction
+
+    virtual task run_phase(uvm_phase phase);
+        apb_back2back_seq seq;
+        phase.raise_objection(this);
+        `uvm_info("TEST", "=== APB Back-to-Back Test ===", UVM_NONE)
+        seq = apb_back2back_seq::type_id::create("seq");
+        seq.start(env.agent.seqr);
+        #50;
+        phase.drop_objection(this);
+    endtask
+endclass
+
+// -------------------------------------------------------------------
+// Boundary data values
+// -------------------------------------------------------------------
+class apb_boundary_data_test extends apb_base_test;
+    `uvm_component_utils(apb_boundary_data_test)
+
+    function new(string name = "apb_boundary_data_test", uvm_component parent = null);
+        super.new(name, parent);
+    endfunction
+
+    virtual task run_phase(uvm_phase phase);
+        apb_boundary_data_seq seq;
+        phase.raise_objection(this);
+        `uvm_info("TEST", "=== APB Boundary Data Test ===", UVM_NONE)
+        seq = apb_boundary_data_seq::type_id::create("seq");
         seq.start(env.agent.seqr);
         #50;
         phase.drop_objection(this);
